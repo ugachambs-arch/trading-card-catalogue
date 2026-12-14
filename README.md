@@ -33,11 +33,11 @@ A free, do-it-yourself collection tracker built on Google Sheets, AppSheet, Apps
 
 | Collection sheet |
 |---|
-| ![Collection tab](docs/images/collection-sheet.png) |
+| ![Collection tab](docs/images/DB screen.png) |
 
 | Portfolio dashboard | Mobile app |
 |---|---|
-| ![Dashboard tab](docs/images/dashboard.png) | ![AppSheet app](docs/images/mobile-app.png) |
+| ![Dashboard tab](docs/images/DS screen.png) | ![AppSheet app](docs/images/mobile-app.png) |
 
 ## ⚙️ How it works
 
