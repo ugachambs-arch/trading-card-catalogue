@@ -1,9 +1,0 @@
-# Local clasp / Apps Script config (may contain project IDs)
-.clasp.json
-.clasprc.json
-# Secrets
-.env
-*.key
-# OS files
-.DS_Store
-Thumbs.db
