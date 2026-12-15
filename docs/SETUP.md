@@ -1,136 +1,135 @@
 # Setup Guide
 
-This guide walks you from a blank Google account to a working photo-to-database card catalogue.
+This guide takes you from a Google account to a working "take a picture and catalogue it" app for any kind of collection.
 
 **Contents**
 - [Part 1: Prerequisites](#part-1-prerequisites)
-- [Part 2: Setting up the Google Sheets database](#part-2-setting-up-the-google-sheets-database)
-- [Part 3: Building the mobile app](#part-3-building-the-mobile-app)
-- [Part 4: Setting up automated photo ID](#part-4-setting-up-automated-photo-id)
-- [Part 5: Connecting the AppSheet Automation Bot](#part-5-connecting-the-appsheet-automation-bot)
-- [Dashboard](#dashboard)
+- [Part 2: Create the script](#part-2-create-the-script)
+- [Part 3: Create the spreadsheet](#part-3-create-the-spreadsheet)
+- [Part 4: Build the mobile app](#part-4-build-the-mobile-app)
+- [Part 5: Connect the automation](#part-5-connect-the-automation)
+- [Part 6: Test it](#part-6-test-it)
+- [Optional extras](#optional-extras)
 
-If something breaks, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+Upgrading from the cards-only version? Read [MIGRATION.md](MIGRATION.md) first. If something breaks, see [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 ---
 
 ## Part 1: Prerequisites
 
-Use the **exact same Google account** for every step so Google Drive, Sheets, AppSheet and Apps Script can authorize each other without permission errors.
+Use the **same Google account** for every step.
 
-| Tool | Cost / tier | What it does |
+| Tool | Cost | What it does |
 |---|---|---|
-| Google account (Drive and Sheets) | Free | Hosts your master spreadsheet and stores all card photos in a dedicated Drive folder. |
-| Google AppSheet | Free (Prototype mode) | Open it from **Extensions → AppSheet** in Google Sheets and install the AppSheet app from the Google Play Store. Prototype mode is free for personal use and doesn't need an AppSheet Core subscription. |
-| Google AI Studio (Gemini API key) | Free tier | Sign in at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and click **Create API key**. This powers card recognition from photos. |
-| PriceCharting account | Free (1 export/week), optional | Only needed if you want to import an existing collection CSV. |
+| Google account (Drive and Sheets) | Free | Holds the database and every photo you take |
+| Google AppSheet | Free (Prototype mode) | Turns the spreadsheet into a phone app with camera capture |
+| Google AI Studio (Gemini API key) | Free tier | Identifies items from photos. Get a key at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 
 ---
 
-## Part 2: Setting up the Google Sheets database
+## Part 2: Create the script
 
-Create a new Google Sheet named **Trading Card Collection Database** with three tabs:
+> **Important:** create a **standalone** project at script.google.com, not one from **Extensions → Apps Script** inside a spreadsheet. AppSheet bots can only call standalone projects.
 
-- **Collection**: the master database
-- **PriceCharting Import**: a staging tab for CSV imports
-- **Dashboard**: optional summary formulas
-
-### Required column layout
-
-Keep these exact column letters in Row 1 of the **Collection** tab so the photo-ID script writes every field into the right column.
-
-| Col | Header name | Notes |
-|---|---|---|
-| A | Card ID | Unique key, e.g. `PC-001` for imports, or `CARD-...`/sequential for mobile entries. |
-| B–I | Genre, Set Name, Release Date, Card #, Card Name, Variant, Card Description (Subject), Language | Core card details. Add dropdown chips on **Genre** (Pokemon, Baseball, Basketball, Football, Hockey, Soccer, Magic: The Gathering, Yu-Gi-Oh!, One Piece, Lorcana, Non-Sport, Other). |
-| J–M | Condition, Grading Company, Grade Score, Cert # | Dropdowns on **Condition** (`Raw - NM`, `Raw - LP`, `Raw - MP`, `Raw - HP`, `Raw - DMG`, `Graded`) and **Grading Company** (`Ungraded`, `PSA`, `BGS`, `SGC`, `CGC`, `TAG`). |
-| N–Q | Qty, Cost Basis ($), Ungraded ($), Graded ($) | Quantity and financial inputs, formatted as currency. |
-| R–T | Est. Unit Value ($), Total Value ($), Gain / Loss ($) | Formulas. **Est. Unit Value** switches between Ungraded and Graded based on Grading Company. **Total Value** = `Qty * Est. Unit Value`. **Gain / Loss** = `Total Value - Cost Basis`. |
-| U–V | Photo (Front), Photo (Back) | Relative Drive image paths saved by AppSheet (e.g. `Collection_Images/...`). |
-| W–AA | Entry Method, Storage Location, PriceCharting ID, Last Price Check, Notes | Dropdown on **Entry Method** (`PriceCharting Import`, `Android Photo ID`, `Manual Entry`). |
-
-> **Tip:** If a graded card has no Grading Company set, dashboards that group by grading company won't count it. Always fill in both Condition and Grading Company for graded cards.
-
-### Optional: importing an existing PriceCharting collection
-
-An AI assistant such as Gemini in Sheets can do this mapping for you.
-
-1. In PriceCharting, go to **Account Settings → Export Collection** (your collection, not the general price guide) and download the CSV.
-2. In Google Sheets, open the **PriceCharting Import** tab, click **File → Import → Upload**, select the CSV and choose **Replace current sheet**.
-3. Map `console-name` to **Set Name**. Split `product-name` into **Card Name**, **Card #** and **Variant**. Map `loose-price` to **Ungraded ($)** and `graded-price` to **Graded ($)**.
-   PriceCharting exports cost basis in **pennies**, so divide by 100.
+1. Go to [script.google.com](https://script.google.com) and click **New project**.
+2. Rename it **Collection Catalogue** (top left).
+3. Delete the starter code in `Code.gs` and paste the full contents of [`src/Code.gs`](../src/Code.gs). Click **Save**.
+4. **Save your API key:** in `setApiKey()`, replace `PASTE_YOUR_API_KEY_HERE` with your key. Click **Save**, choose `setApiKey` in the toolbar dropdown and click **Run**. Approve the permissions prompt.
+5. When the log shows `API key saved.`, put `PASTE_YOUR_API_KEY_HERE` back and click **Save**. The key is now stored safely in Script Properties.
 
 ---
 
-## Part 3: Building the mobile app
+## Part 3: Create the spreadsheet
 
-1. Open your Google Sheet and click **Extensions → AppSheet → Create an app**.
-2. In the AppSheet editor, click **Data** in the left sidebar and confirm **Collection** is loaded. You **don't** need to add the Dashboard or Import tabs as tables.
-3. Configure the columns in **Data → Collection** as shown below, then click **Save** (top right).
+The script builds the whole spreadsheet for you.
 
-| Column | Type | Settings |
-|---|---|---|
-| Card ID | Text | **Key = ON.** Under **Auto Compute → Initial value** (*not* App formula), enter `"CARD-" & UNIQUEID()` or `"PC-" & RIGHT("000" & MAX(Collection[_RowNumber]), 3)`. |
-| Card Name | Text | **Label = ON.** Under **Data Validity → Require?** (flask icon), enter `ISBLANK([Photo (Front)])` so photo-only saves don't require typing but manual entries do. |
-| Photo (Front) / (Back) | Image | Set **Label = ON** on Photo (Front) so thumbnails appear in your list. |
-| Genre, Condition, Grading Company, Entry Method | Enum | Pencil icon → **Type Details → Values** to add options. Check **Allow other values** on Genre. Initial values: `"Raw - NM"`, `"Ungraded"`, `"Manual Entry"`. |
-| Set Name, Variant, Storage Location | Text | Under **Auto Compute → Suggested values**, enter `SORT(UNIQUE(Collection[Set Name]))` (adjust the column name for each) so existing values auto-complete. |
-| Grade Score, Cert #, Graded ($) | Text / Price | Under **Show?**, enter `[Condition] = "Graded"` to keep the form clean for raw cards. |
-| Qty / Last Price Check | Number / Date | Qty initial value `1` (Required = ON). Last Price Check initial value `TODAY()`. |
-| Est. Unit Value, Total Value, Gain / Loss | Price | **Editable = OFF**, **Required = OFF**, so the Sheets formulas calculate them. |
+1. Choose `createCatalogueSpreadsheet` in the toolbar dropdown and click **Run**.
+2. Open **Executions** (left sidebar) and click the run to see its log. It shows a link to your new **Collection Catalogue** spreadsheet. The script also remembers its ID, so you don't need to paste it anywhere.
 
-### Optimize mobile views and search
+> Already have a spreadsheet you want to use (for example your v1 card database)? Instead of step 1, put its ID into `setSpreadsheetId()`, run that once, then run `setUpExistingSpreadsheet`. Existing tabs are left alone.
 
-- **Inventory view** (Views → Collection): set View type to **Deck**, group by **Genre** then **Set Name**, and set Group aggregate to **SUM :: Total Value ($)**.
-- **Fast camera form** (Views → Collection_Form): set Column order to **Manual** and drag **Photo (Front)** and **Photo (Back)** to the top.
-- **Search:** in Data → Collection, scroll right and check **Search** for Card Name, Card #, Set Name, Genre, Variant and Storage Location.
-- **Install on Android:** install AppSheet from the Google Play Store, sign in with the same Google account, open your app and grant Camera permission.
+### What you get
 
----
+| Tab | Purpose |
+|---|---|
+| **Catalogue Dashboard** | Total value, cost, gain/loss, item count, items needing review, how many items are worth a closer look (at or above the amount in cell H5, $100 to start), a breakdown by category, and your top 10 items with eBay links |
+| **Items** | One row per item, with the fields every collectible shares (see below) |
+| **Categories** | One row per category: its tab name, recognition hints, field guide and value guidance. The AI reads this tab, so you can change how it behaves without touching code |
+| **Watches, Coins, Cameras, Cards, Memorabilia, Other** | Details for each category, linked to Items by **Item ID** |
+| **Lists** | Dropdown values for Status, Value Source and Entry Method |
 
-## Part 4: Setting up automated photo ID
+### The Items tab
 
-> **Important:** Don't create this script from **Extensions → Apps Script** inside your spreadsheet. AppSheet Automation Bots can only connect to **standalone** Apps Script projects saved in Drive.
+| Column | Notes |
+|---|---|
+| Item ID | Unique key. AppSheet creates it (`ITEM-xxxxxxxx`) |
+| Category | Pick one in the app to skip the AI's classification step, or leave blank and let it decide |
+| Name, Maker / Brand, Year / Era | Filled in by the AI unless you type them |
+| Photo 1–3 | Up to three photos are sent together (e.g. dial and caseback, obverse and reverse) |
+| Qty, Cost Basis ($) | Your inputs |
+| AI Est. Value ($) | The AI's estimate per unit |
+| Manual Value ($) | Your own value. **When filled in, it overrides the AI estimate** everywhere |
+| Value Source | AI estimate, eBay sold (checked), My estimate, PriceCharting, or Appraisal |
+| AI Confidence | 0–100%. Below 75% the item is marked **Needs Review** |
+| Status | New → Identified, or Needs Review when the AI isn't sure what the item is. Set to **Retry** to re-run the AI. Also: Error, Sold |
+| eBay Sold Search | A link to eBay's sold listings for this exact item. Tap it to see what it really sells for |
+| Storage Location, Entry Method, Date Added, Last Price Check, AI Notes, Notes | Housekeeping. AI Notes holds anything the AI wants you to double-check |
 
-1. Go to [script.google.com](https://script.google.com) (signed in with the same account) and click **New project**.
-2. Rename *Untitled project* (top left) to **Trading Card Photo ID**.
-3. Copy your **Spreadsheet ID** from the sheet's URL. It's the long string between `/d/` and `/edit`.
-4. Delete the placeholder code in `Code.gs`, paste the full contents of [`src/Code.gs`](../src/Code.gs), and replace `YOUR_SPREADSHEET_ID` with your ID.
-5. **Save your API key:** paste your Gemini API key into `setApiKey()`, click **Save**, select `setApiKey` in the toolbar dropdown and click **Run**. Approve the Google permissions prompt.
-6. Once the log shows `API key saved.`, put `'PASTE_YOUR_API_KEY_HERE'` back in the code and click **Save** again. Don't run `setApiKey` again, and **don't click Deploy**.
+### How values are estimated
 
-### Script settings
+Every estimate answers one question: *what has this exact item (same model, variant and year), ungraded and as-is, recently sold for on eBay?* The AI doesn't grade, authenticate or certify anything, and leaves those columns blank for you. Estimates are ballpark figures from the AI's knowledge, not live listings, so before deciding anything, tap the item's **eBay Sold Search** link. If you check, enter the real figure as a **Manual Value** with Value Source **eBay sold (checked)**.
 
-| Constant | Default | Why |
-|---|---|---|
-| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Change it if Google retires the model (see [Troubleshooting](TROUBLESHOOTING.md#404-not_found-deprecated-model)). |
-| `DELAY_MS` | `4500` | About 13 requests per minute, under the 15 RPM free-tier limit. |
-| `MAX_CARDS_PER_RUN` | `10` | Avoids the 6-minute Apps Script execution timeout. |
+To add your own category (vinyl, sports memorabilia, comics…), see [CATEGORIES.md](CATEGORIES.md). No code changes are needed.
 
 ---
 
-## Part 5: Connecting the AppSheet Automation Bot
+## Part 4: Build the mobile app
 
-Instead of a background timer running around the clock, an AppSheet Bot runs the script only when you add a new card photo.
+Follow **[APPSHEET.md](APPSHEET.md)**. In short: create the app from the spreadsheet, add the Items table and each category table, set a few column options, and put the camera fields at the top of the form.
 
-### Step 1: Configure the event
+---
+
+## Part 5: Connect the automation
+
+This runs the script whenever you save a new photo.
 
 1. In AppSheet, click **Automation** (robot icon) → **+ Create a new bot**.
-2. Click **Configure event → Create a custom event**. Set **Event source** to `App`, **Table** to `Collection` and **Data change type** to `Adds only`.
-3. Under **Condition** (flask icon), enter:
+2. **Configure event → Create a custom event.** Event source `App`, Table `Items`, Data change type `Adds only`.
+3. Condition (flask icon):
    ```
-   AND(ISNOTBLANK([Photo (Front)]), OR(ISBLANK([Card Name]), [Card Name] = "?"))
+   AND(ISNOTBLANK([Photo 1]), OR(ISBLANK([Name]), [Name] = "?"))
    ```
+4. **New step → Call a script.** Browse to **Collection Catalogue**, click **Authorize** if asked, and choose the function `identifyNewItems`.
+5. Click **Save**.
 
-### Step 2: Configure the script step and test
-
-1. Click **New step**, select **Call a script** and click the browse icon under **Apps Script Project**.
-2. Select **Trading Card Photo ID** from Google Drive, click **Authorize** if prompted, and set **Function Name** to `identifyNewCardPhotos`.
-3. Click **Save** (top right).
-4. On your phone, open the app, tap **Sync**, tap **+**, snap a card photo, leave Card Name blank and tap **Save**. Wait 10–15 seconds and tap **Sync** again to see the filled-in card.
+**Optional retry bot.** Create a second bot the same way, but with Data change type `Updates only` and the condition `[Status] = "Retry"`. Then changing an item's status to Retry in the app re-runs the AI for it.
 
 ---
 
-## Dashboard
+## Part 6: Test it
 
-Dashboard build steps aren't included. Ask Gemini in Google Sheets to add a **Dashboard** tab based on what you want to track, such as portfolio value, cost basis, gain/loss, and breakdowns by genre or grading company.
+1. On your phone, open the app and tap **Sync**.
+2. Tap **+**, take one or two photos of something easy (a watch with a visible brand works well), leave Name blank, and tap **Save**.
+3. Wait about 20 seconds, then tap **Sync**. The item should have a category, name, value and status, and its details should appear in the matching category tab.
+
+Each item takes two AI calls (classify, then extract) unless you pick the category yourself. A run handles up to 5 items. If you add more at once, the rest are picked up the next time the bot runs, or you can run `identifyNewItems` manually.
+
+---
+
+## Optional extras
+
+| Function | What it does |
+|---|---|
+| `recheckPrices` | Refreshes AI price estimates older than 90 days (10 items per run). It skips anything with a Manual Value or a non-AI Value Source. Run it manually or add a weekly time-driven trigger under **Triggers** |
+| `migrateCardsFromCollection` | Copies a v1 card **Collection** tab into Items and Cards. See [MIGRATION.md](MIGRATION.md) |
+| `setUpExistingSpreadsheet` | Adds any missing tabs or columns and rebuilds the Catalogue Dashboard. Safe to re-run |
+
+### Settings at the top of `Code.gs`
+
+| Setting | Default | Why |
+|---|---|---|
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Change it if Google retires the model |
+| `DELAY_MS` | `4500` | About 13 requests per minute, under the free-tier limit of 15 |
+| `MAX_ITEMS_PER_RUN` | `5` | Up to 10 AI calls per run, well under the 6-minute script limit |
+| `REVIEW_THRESHOLD` | `0.75` | Raise it to review more items; lower it to review fewer |
+| `RECHECK_DAYS` | `90` | How old an AI estimate must be before `recheckPrices` refreshes it |
